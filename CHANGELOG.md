@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.6.8
+
+- **Cleaner channel names for IPTV players.** Some players stumble on symbols and invisible
+  characters in names. Channel, slot, PPV event and group names now drop decorative symbols
+  (`❄`, `ⓧ`, `®`), invisible control characters, and the broken-character mark a provider leaves
+  when its own text encoding fails (`FIANC�`). Curly quotes and backticks become `'`, long dashes
+  become `-`, and one common encoding mix-up (`â€™`) is repaired. Box-drawing bars used as
+  separators (`┃US┃ NAME`) now read as a normal prefix, so the region tag is removed like `US| NAME`.
+  Channel matching is unchanged; existing channels with such names are renamed on the next run
+  (channels you renamed yourself are left alone).
+
 ## v0.6.7
 
 - **Providers that wrap the region tag in pipes now match.** Some providers name channels

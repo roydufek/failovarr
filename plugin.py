@@ -79,7 +79,7 @@ except Exception:  # pragma: no cover - defensive: never block on websocket impo
     def send_websocket_update(*_a, **_k):
         return None
 
-__version__ = "0.6.7"
+__version__ = "0.6.8"
 
 logger = logging.getLogger("plugins.failovarr")
 
@@ -326,7 +326,43 @@ _HOMOGLYPHS = {
     0x0262: "G", 0x029C: "H", 0x1D0A: "J", 0x1D0B: "K", 0x029F: "L", 0x1D0D: "M",
     0x0274: "N", 0x1D0F: "O", 0x1D18: "P", 0x0280: "R", 0x1D1B: "T", 0x1D1C: "U",
     0x1D20: "V", 0x1D21: "W", 0x028F: "Y", 0x1D22: "Z",
+    # Look-alike vertical bars some providers use as the prefix separator ("┃US┃ NAME"):
+    # read as a real "|" so the region tag is recognised (and stripped) like "US| NAME".
+    0x2503: "|", 0x2502: "|", 0xFF5C: "|", 0x2223: "|", 0x01C0: "|",
 }
+
+# Display-name cleanup: some IPTV players choke on symbols and invisible characters.
+_NAME_FIX = {"‘": "'", "’": "'", "`": "'", "´": "'", "“": '"', "”": '"',
+             "–": "-", "—": "-", "−": "-"}
+# UTF-8 punctuation decoded as cp1252 by a provider ("Vincentâ€™s").
+_MOJIBAKE = (("â€™", "'"), ("â€˜", "'"), ("â€œ", '"'),
+             ("â€\x9d", '"'), ("â€“", "-"), ("â€”", "-"))
+
+
+def _fix_mojibake(s):
+    s = s or ""
+    for bad, good in _MOJIBAKE:
+        s = s.replace(bad, good)
+    return s
+
+
+def _clean_name(s):
+    """A name every player can show: keep letters, digits, spaces and real punctuation;
+    straighten curly quotes/backticks/dashes; drop decorative symbols (❄ ⓧ ® ✪), invisible
+    format/control characters and the broken-character mark (U+FFFD)."""
+    out = []
+    for ch in _fix_mojibake(s):
+        ch = _NAME_FIX.get(ch, ch)
+        if ord(ch) < 128:
+            if ch.isprintable():
+                out.append(ch)
+            continue
+        cat = unicodedata.category(ch)
+        if cat[0] in "LN" or cat in ("Po", "Ps", "Pe", "Pd"):
+            out.append(ch)
+        elif cat == "Zs":
+            out.append(" ")
+    return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
 def _fold(s):
@@ -775,13 +811,14 @@ def _health_lines(results):
 
 
 def _display_name(name, region_allow, dup_prefixes=frozenset()):
-    """Human channel name: region/duplicate prefix stripped, superscripts folded, legible."""
-    s = _fold(name)
+    """Human channel name: region/duplicate prefix stripped, superscripts folded, symbols
+    and invisible characters removed (see _clean_name), legible."""
+    s = _fold(_fix_mojibake(name))
     ptoks, body = _prefix_tokens(s)
     if ptoks and (ptoks[0] in region_allow or ptoks[0] in dup_prefixes):
         s = body
-    s = re.sub(r"\s+", " ", s).strip()
-    return s or (name or "").strip()
+    s = _clean_name(s)
+    return s or _clean_name(name) or (name or "").strip()
 
 
 # ---------------------------------------------------------------- event slots
@@ -846,7 +883,7 @@ def _slot_key(slot, provider):
 def _slot_display(slot, idle=False):
     """'NFL 05' for an empty/idle slot, 'NFL 05 - 1pm Bears at Packers' with an event."""
     base = "%s %02d" % (slot[0], slot[1])
-    return base if (idle or not slot[2]) else "%s - %s" % (base, slot[2])
+    return _clean_name(base if (idle or not slot[2]) else "%s - %s" % (base, slot[2]))
 
 
 # Generic trailing words dropped from group labels when merge_group_suffixes is on,
@@ -928,7 +965,7 @@ def _group_display(gname, drop_suffix=False, aliases=None):
     if drop_suffix:
         while len(kept) > 1 and kept[-1].upper() in _GENERIC_GROUP_SUFFIX:
             kept.pop()
-    name = " ".join(kept).strip()
+    name = _clean_name(" ".join(kept))
     if name:
         return (aliases or {}).get(name.upper(), name)  # canonicalize named equivalents
     # Nothing left = a group named purely by quality/resolution (e.g. "4K| UHD 3840P").
@@ -2599,7 +2636,7 @@ class Plugin:
                 b = buckets.get(key)
                 if b is None:
                     b = buckets[key] = {
-                        "display": (p["title"] or key)[:255],
+                        "display": (_clean_name(p["title"]) or key)[:255],
                         "is_adult": False,
                         "epg_key": "",
                         "callsign": None,

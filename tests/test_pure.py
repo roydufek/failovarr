@@ -94,6 +94,23 @@ def test_pipe_wrapped_prefix_matches_bare():
     assert fv._consolidation_key("NEXT | HOFSTRA VS. FORDHAM", REGION, True) == "NEXT HOFSTRA VS FORDHAM"
 
 
+def test_clean_names_for_players():
+    cn = fv._clean_name
+    assert cn("❄ Home Alone") == "Home Alone"
+    assert cn("Football Event 99ⓧ: No Scheduled Event") == "Football Event 99: No Scheduled Event"
+    assert cn("MLS Wrap-Up⁩") == "MLS Wrap-Up"                        # invisible control char
+    assert cn("Men`s GS: Copper Run 2") == "Men's GS: Copper Run 2"
+    assert cn("90 DAY FIANC�") == "90 DAY FIANC"                      # broken-character mark
+    assert cn("SPECTRUM OC16®") == "SPECTRUM OC16"
+    assert cn("St. Vincentâ€™s") == "St. Vincent's"       # cp1252 mojibake
+    assert cn("¡HOLA! TV") == "¡HOLA! TV" and cn("A – B") == "A - B"
+    # the box-drawing bar is read as a prefix separator, so the region tag goes too
+    assert fv._display_name("┃US┃ REALITY SHOW 17 HD", REGION) == "REALITY SHOW 17 HD"
+    assert fv._consolidation_key("┃US┃ PLAY KIDZ SONIC HD", REGION, True) == fv._consolidation_key("US| PLAY KIDZ SONIC", REGION, True)
+    assert fv._display_name("US| CNN HD", REGION) == "CNN HD"                # ordinary names unchanged
+    assert fv._slot_display(("Football Event", 99, "No Scheduled Event")) == "Football Event 99 - No Scheduled Event"
+
+
 def test_consolidation_key_tiers_and_plus():
     k_hd = fv._consolidation_key("US| ESPN HD", REGION, False)
     k_4k = fv._consolidation_key("US| ESPN 4K", REGION, False)

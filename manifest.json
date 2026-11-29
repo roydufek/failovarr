@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-20T07:19:53Z",
+  "generated_at": "2026-11-29T09:04:52Z",
   "manifest": {
     "registry_name": "roydufek/failovarr",
     "registry_url": "https://github.com/roydufek/failovarr",
@@ -14,13 +14,13 @@
         "license": "MIT",
         "manifest_url": "https://raw.githubusercontent.com/roydufek/failovarr/main/plugin-manifest.json",
         "icon_url": "https://raw.githubusercontent.com/roydufek/failovarr/main/logo.png",
-        "latest_version": "0.6.6",
-        "latest_sha256": "88dcaf7e93a8993e1445e4f0ebc53ab50131e7a5b0be71520694c270a5557600",
-        "latest_url": "v0.6.6/failovarr-0.6.6.zip",
-        "latest_size": 1310738,
+        "latest_version": "0.6.7",
+        "latest_sha256": "f7052b33048c8f505a21201ab18c6690722221fe2a5494f65f9202f435c5f095",
+        "latest_url": "v0.6.7/failovarr-0.6.7.zip",
+        "latest_size": 1311055,
         "min_dispatcharr_version": "v0.20.0"
       }
     ]
   },
-  "signature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTbTK/Tr1REt41RnZhi5vxxPOMnfgUCav/0mQAKCRBi5vxxPOMn\nfmv0AQDPkk5AGIAFl15aK1Jxw8Bheb4P2rhfTN3et5wIv/23NgD9Ea9qM66nPAtx\ncS3BcQi1k1fHamolhzcNXZ77QzVkIQ8=\n=tIPr\n-----END PGP SIGNATURE-----"
+  "signature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTbTK/Tr1REt41RnZhi5vxxPOMnfgUCawvqtAAKCRBi5vxxPOMn\nftcuAP9lGSd2snIhkjZtN1wYFuNkcuWvBhbie68LrBnGU5JEcgEAl2rLX8LgHIPf\nwnKp1uUOki/7F9IvjhBxtBTbyoKpiQQ=\n=EmZT\n-----END PGP SIGNATURE-----"
 }

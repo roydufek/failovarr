@@ -79,6 +79,21 @@ def test_consolidation_key_separator_and_baseline():
            fv._consolidation_key("US| CNN HD", REGION, False)
 
 
+def test_pipe_wrapped_prefix_matches_bare():
+    # dream writes "|US| NAME"; trex "US| NAME"; strong "US: NAME" — one channel.
+    k = fv._consolidation_key("US| TLC WEST", REGION, True)
+    assert fv._consolidation_key("|US| TLC WEST", REGION, True) == k == "TLC WEST"
+    assert fv._consolidation_key("|US| CBS ᴴᴰ", REGION, True) == fv._consolidation_key("US: CBS HD", REGION, True)
+    assert fv._display_name("|US| TLC WEST", REGION) == "TLC WEST"
+    # group labels: "|US| ✪ NEWS" lands in the same group as trex's "US| NEWS"
+    assert fv._group_display("|US| ✪ NEWS") == fv._group_display("US| NEWS") == "NEWS"
+    # a foreign pipe-wrapped prefix is still a prefix (kept in the key, flagged foreign)
+    assert fv._consolidation_key("|TH| CNN", REGION, True) == "TH CNN"
+    assert fv._group_is_foreign("|TH| CNN", REGION, True)
+    # names with a pipe that ISN'T a leading prefix are unchanged
+    assert fv._consolidation_key("NEXT | HOFSTRA VS. FORDHAM", REGION, True) == "NEXT HOFSTRA VS FORDHAM"
+
+
 def test_consolidation_key_tiers_and_plus():
     k_hd = fv._consolidation_key("US| ESPN HD", REGION, False)
     k_4k = fv._consolidation_key("US| ESPN 4K", REGION, False)

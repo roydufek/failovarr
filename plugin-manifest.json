@@ -3,12 +3,19 @@
     "slug": "failovarr",
     "name": "Failovarr",
     "latest": {
-      "version": "0.6.7",
-      "url": "v0.6.7/failovarr-0.6.7.zip",
-      "sha256": "f7052b33048c8f505a21201ab18c6690722221fe2a5494f65f9202f435c5f095",
-      "size": 1311055
+      "version": "0.6.8",
+      "url": "v0.6.8/failovarr-0.6.8.zip",
+      "sha256": "2ef4b7da36c059b0e20686764d01daaa3b57bc63f3e943524c55e0b33be333eb",
+      "size": 1312024
     },
     "versions": [
+      {
+        "version": "0.6.8",
+        "url": "v0.6.8/failovarr-0.6.8.zip",
+        "sha256": "2ef4b7da36c059b0e20686764d01daaa3b57bc63f3e943524c55e0b33be333eb",
+        "size": 1312024,
+        "min_dispatcharr_version": "v0.20.0"
+      },
       {
         "version": "0.6.7",
         "url": "v0.6.7/failovarr-0.6.7.zip",
@@ -298,5 +305,5 @@
       }
     ]
   },
-  "signature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTbTK/Tr1REt41RnZhi5vxxPOMnfgUCawvqtAAKCRBi5vxxPOMn\nfoddAPwOK9hAbT/uYnEleWjI7RKFJnLH2WObRdfl83EM5pa6IwD/Xrl9Ck5dP7Dt\nUWEo6ct0d746zx419j5PRH5//lAsDA4=\n=McwX\n-----END PGP SIGNATURE-----"
+  "signature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTbTK/Tr1REt41RnZhi5vxxPOMnfgUCawvsRQAKCRBi5vxxPOMn\nfpz5AP47+PsWkjw3amzGAXwNIDWaCICZG3BdarEGomB23lv72gD9Fmvy1cfddMTX\nX8HYecQHEDuAYx6/5j1V2+zSmslHSAo=\n=AHm7\n-----END PGP SIGNATURE-----"
 }

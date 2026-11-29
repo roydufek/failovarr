@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.6.7
+
+- **Providers that wrap the region tag in pipes now match.** Some providers name channels
+  `|US| TLC WEST` where others write `US| TLC WEST` or `US: TLC WEST`. The leading pipe hid the
+  region tag, so those channels never paired with the same channel from your other providers
+  (they became separate channels) and their groups showed up as `|US| NEWS`. A pipe-wrapped tag now
+  reads exactly like a bare one, for channel matching, channel names and group names. Providers
+  that don't use this style see no change.
+
 ## v0.6.6
 
 - **Fix: the nightly run could run twice.** Two web workers checking the schedule in the same

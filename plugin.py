@@ -79,7 +79,7 @@ except Exception:  # pragma: no cover - defensive: never block on websocket impo
     def send_websocket_update(*_a, **_k):
         return None
 
-__version__ = "0.6.6"
+__version__ = "0.6.7"
 
 logger = logging.getLogger("plugins.failovarr")
 

@@ -173,7 +173,7 @@ watches, classifies, and notifies so you *opt in* instead of cleaning up after a
 - **Classify + notify.** Each new group is labelled **keep** or **foreign/junk** using
   *your own* foreign filter — `region_allowlist` + **Always keep US-market** + the
   built-in foreign-prefix / non-Latin-script test — so the verdict follows your region,
-  it is **not** hardcoded to the US. A Gotify fires once per change (no daily spam).
+  it is **not** hardcoded to the US. One notification (ntfy) per change (no daily spam).
 - **You decide** with three actions — **Check for new groups** (report only, changes
   nothing), **Approve new groups** (enable the ones the filter keeps, record the rest as
   seen, and reconcile the kept channels in), **Dismiss new groups** (accept them all
@@ -296,7 +296,7 @@ After installing, enable Failovarr and configure:
 
 **Group governance** (see [Group governance](#group-governance))
 - **Group governance** — watch for new provider groups/VOD categories, keep them
-  disabled, and classify + notify (Gotify) so you approve instead of leaking. Enforces
+  disabled, and classify + notify (ntfy) so you approve instead of leaking. Enforces
   Dispatcharr's *auto-enable new groups* off. Off = dormant.
 - **↳ Auto mode** — auto-enable the new groups your foreign filter keeps and reconcile
   them in, every run. Off = manual (you approve via the action buttons).
@@ -311,8 +311,15 @@ After installing, enable Failovarr and configure:
 
 **Schedule & notifications**
 - **Daily reconcile time (HH:MM, UTC)** — blank disables. Reconcile only, never wipes.
-- **Gotify** — off / on-failure / **on-change** / on-completion; set server URL + token.
-- **Channel-drop safeguard** — high-priority alert + skip pruning on a provider-outage
+- **Notifications (ntfy)** — off / on-failure / **on-change** / on-completion, plus the
+  **ntfy server URL** (e.g. `https://ntfy.sh` or your own), **topic**, and an optional
+  **access token** (`tk_…`, or `user:password`) for a server that needs a login. Any
+  setting but Off also sends new-group and provider-check alerts. Priorities follow
+  ntfy's scale: 5 channel drop, 4 a failure or something to review, 3 FYI, 2 a quiet
+  "nothing changed". Messages over ~3.9 KB are cut (the full report stays in **View last
+  results**). On the public ntfy.sh anyone who knows the topic can read it, so use a
+  hard-to-guess topic there.
+- **Channel-drop safeguard** — urgent alert + skip pruning on a provider-outage
   collapse.
 
 **PPV (experimental, off by default)**
@@ -380,13 +387,15 @@ minutes and refuse new connections meanwhile. Run it any time with **Check provi
 - **Preview PPV events** / **Refresh PPV events** — dry-run / build live PPV channels
   (or remove them all when PPV events is off).
 - **Check for new groups** — report provider groups/VOD categories added since the
-  baseline, classified keep/foreign, and Gotify if the set changed. Changes nothing.
+  baseline, classified keep/foreign, and notify (ntfy) if the set changed. Changes nothing.
 - **Approve new groups** — enable the pending new groups your foreign filter keeps
   (foreign/junk stay disabled), record them all into the baseline, and reconcile the
   kept channels in.
 - **Dismiss new groups** — accept all pending new groups into the baseline *without*
   enabling any (they stop being flagged and stay disabled).
 - **Check providers now** — run the provider health check on demand and show the result.
+- **Send test notification** — send one message to your ntfy server and topic and say
+  whether it was accepted.
 - **Seed / reset** — delete all Failovarr-owned channels and rebuild from scratch (for
   the initial build or a deliberate clean re-seed only).
 - **View last results** · **Clear operation lock**.

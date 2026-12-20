@@ -1,6 +1,6 @@
 {
   "name": "Failovarr",
-  "version": "0.6.8",
+  "version": "0.7.0",
   "description": "Consolidate N IPTV providers into unified channels with cross-provider failover, by deterministic normalized-name matching (no fuzzy). Built for running two subs (e.g. Trex + Strong) as mutual backups: one channel per normalized name, both providers' streams stacked as failover, so a channel enabled on either provider is never lost. Keeps the provider's category groups; locals key on callsign; adult split to a +18 profile; deterministic EPG match across all sources with free logos. Optional PPV / live-event failover merges the same event across providers so it doesn't drop mid-event. In-place reconcile (never wipe-and-rebuild), safe to run daily.",
   "author": "Roy Dufek",
   "license": "MIT",
@@ -50,7 +50,7 @@
     {
       "id": "scan_groups",
       "label": "🔎 Check for new groups",
-      "description": "Group governance: report provider groups/VOD categories added since the baseline, classified keep/foreign, and Gotify if the set changed. Changes nothing. (Requires 'Group governance' on.)",
+      "description": "Group governance: report provider groups/VOD categories added since the baseline, classified keep/foreign, and notify (ntfy) if the set changed. Changes nothing. (Requires 'Group governance' on.)",
       "button_label": "Check groups",
       "button_variant": "outline"
     },
@@ -89,8 +89,15 @@
     {
       "id": "provider_health",
       "label": "🩺 Check providers now",
-      "description": "Check each provider: last playlist refresh, account status, a live channel and a movie (through the real VPN/proxy path). Shows the result here; the nightly run Gotifies only on failure.",
+      "description": "Check each provider: last playlist refresh, account status, a live channel and a movie (through the real VPN/proxy path). Shows the result here; the nightly run notifies only on failure.",
       "button_label": "Check providers",
+      "button_variant": "outline"
+    },
+    {
+      "id": "test_notify",
+      "label": "🔔 Send test notification",
+      "description": "Send one test message to your ntfy server and topic (save settings first). Shows whether it was accepted.",
+      "button_label": "Send test",
       "button_variant": "outline"
     },
     {

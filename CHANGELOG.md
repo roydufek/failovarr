@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.7.0
+
+- **Notifications now go to ntfy instead of Gotify.** Gotify support is removed. If you used
+  Gotify, your old settings no longer do anything: open the plugin settings, set the
+  **ntfy server URL** (`https://ntfy.sh` or your own), a **topic**, an optional **access token**
+  (`tk_…` or `user:password`) and **when to notify**, save, and press **Send test notification**.
+  Every alert you had before still exists: the nightly result, new groups, a new provider, a
+  failed provider check and the channel-drop safeguard.
+- Priorities use ntfy's 1–5 scale: **5** a channel drop (pruning skipped), **4** a failed run,
+  a failed provider check, or new groups/a new provider waiting for you, **3** a normal run with
+  changes or groups auto mode already enabled, **2** a run with nothing to do. Each message has a
+  tag (it shows as an emoji in the ntfy app) and the Failovarr icon.
+- Long reports are cut at ~3.9 KB, under ntfy's default limit, at a line break; the full
+  report is always in **View last results**.
+- **New button: Send test notification.** It only reports success when ntfy confirms the
+  message (an `http://` address that redirects to `https://` used to look like it worked).
+- **Off now means off.** New-group and new-provider alerts used to go out even with
+  notifications set to Off; now only the channel-drop safeguard ignores that setting.
+
 ## v0.6.8
 
 - **Cleaner channel names for IPTV players.** Some players stumble on symbols and invisible

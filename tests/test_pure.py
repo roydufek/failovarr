@@ -647,7 +647,45 @@ def test_retry_failed_refreshes_only_failed_accounts():
 
 def test_health_title_all_ok_has_no_warning():
     ok = {"name": "trex", "checks": [("Live", "ok", "")]}
-    assert fv._health_title([ok]) == "Failovarr provider check: all OK"
+    assert fv._health_title([ok]) == "Failovarr: provider check — all OK"
+
+
+def test_notify_mode():
+    assert fv._notify_mode({}) == "off"
+    assert fv._notify_mode({"notify_mode": " on_change "}) == "on_change"
+    assert fv._notify_mode({"notify_mode": "bogus"}) == "off"
+    assert fv._notify_mode({"gotify_notify": "on_change"}) == "off"   # old Gotify setting is ignored
+
+
+def test_clip_utf8():
+    assert fv._clip_utf8("short") == "short"
+    big = "\n".join("  • ✅ line %03d — ünïcödé" % i for i in range(400))
+    out = fv._clip_utf8(big, 1000)
+    assert len(out.encode("utf-8")) <= 1000
+    assert out.endswith("(cut; full report in View last results)")
+    body = out[:out.index("\n…(cut")]
+    assert all(l.startswith("  • ✅ line ") and l.endswith("ünïcödé") for l in body.split("\n"))  # whole lines only
+    err = fv._clip_utf8("Reconcile failed:\n" + "E" * 5000, 1000)      # one long error line is kept, cut mid-line
+    assert len(err.encode("utf-8")) <= 1000 and err.count("E") > 900
+    assert len(fv._clip_utf8("a" * 100, 20).encode("utf-8")) <= 60          # limit below the tail never grows it
+
+
+def test_ntfy_request():
+    import json as _j, base64 as _b
+    assert fv._ntfy_request({}, "t", "m", 3) is None
+    assert fv._ntfy_request({"ntfy_server_url": "https://n.example"}, "t", "m", 3) is None   # no topic
+    url, body, h = fv._ntfy_request({"ntfy_server_url": " https://n.example/ ", "ntfy_topic": "/fv/"},
+                                    "Failovarr: test ⚠️", "", 9, ("x",))
+    d = _j.loads(body.decode("utf-8"))
+    assert url == "https://n.example/" and d["topic"] == "fv" and d["title"] == "Failovarr: test ⚠️"
+    assert d["priority"] == 5 and d["tags"] == ["x"] and d["message"] == "Failovarr: test ⚠️"
+    assert "Authorization" not in h and h["Content-Type"] == "application/json"
+    _u, _b2, h = fv._ntfy_request({"ntfy_server_url": "https://n", "ntfy_topic": "fv", "ntfy_token": "tk_abc"}, "t", "m", 0)
+    assert h["Authorization"] == "Bearer tk_abc" and _j.loads(_b2)["priority"] == 1
+    _u, _b2, h = fv._ntfy_request({"ntfy_server_url": "https://n", "ntfy_topic": "fv", "ntfy_token": "bob:pw"}, "t", "m", 3)
+    assert h["Authorization"] == "Basic " + _b.b64encode(b"bob:pw").decode()
+    _u, b3, _h = fv._ntfy_request({"ntfy_server_url": "https://n", "ntfy_topic": "fv"}, "t", "x" * 9000, 3)
+    assert len(_j.loads(b3)["message"].encode("utf-8")) <= fv._NTFY_MSG_MAX
 
 
 def test_is_task_worker():

@@ -79,7 +79,7 @@ except Exception:  # pragma: no cover - defensive: never block on websocket impo
     def send_websocket_update(*_a, **_k):
         return None
 
-__version__ = "0.6.8"
+__version__ = "0.7.0"
 
 logger = logging.getLogger("plugins.failovarr")
 
@@ -189,9 +189,10 @@ _SCHED_DEFAULTS = {
     "ppv_schedule_minutes": 0,
     "skip_stale": True,
     "schedule_time": "",
-    "gotify_notify": "off",
-    "gotify_server_url": "",
-    "gotify_token": "",
+    "notify_mode": "off",
+    "ntfy_server_url": "",
+    "ntfy_topic": "",
+    "ntfy_token": "",
     "health_alert": True,
 }
 
@@ -628,19 +629,72 @@ def _is_junk(name):
     return False
 
 
-# Governance review surfaces (Gotify + Check report) list group names so you can
+# Governance review surfaces (ntfy + Check report) list group names so you can
 # actually audit accept/ignore. Cap is generous — a full monitor, not a teaser — with
 # an honest "(+N more)" tail so a pathological churn can't produce a giant message.
 _GOV_LIST_CAP = 100
-# Gotify handles long messages fine, so notifications are formatted multi-line and only
-# clipped at a generous ceiling (a safety valve against a pathological payload).
-_GOTIFY_MSG_MAX = 7000
+# Notifications are multi-line. ntfy's default message limit is 4096 bytes (a server may
+# reject or attach anything longer), so the body is clipped below it on a line boundary;
+# the full report always stays in "View last results".
+_NTFY_MSG_MAX = 3900
+_NTFY_ICON = "https://raw.githubusercontent.com/roydufek/failovarr/main/logo.png"
+_NOTIFY_MODES = ("off", "on_failure", "on_change", "on_completion")
+
+
+def _notify_mode(settings):
+    mode = (settings.get("notify_mode") or "off").strip()
+    return mode if mode in _NOTIFY_MODES else "off"
+
+
+def _clip_utf8(text, limit=_NTFY_MSG_MAX):
+    """Clip to at most `limit` UTF-8 bytes, cutting at the last whole line that fits and
+    saying so. Never splits a multi-byte character."""
+    text = text or ""
+    if len(text.encode("utf-8")) <= limit:
+        return text
+    tail = "\n…(cut; full report in View last results)"
+    room = max(0, limit - len(tail.encode("utf-8")))
+    head = text.encode("utf-8")[:room].decode("utf-8", "ignore")
+    # End on a whole line, unless that would throw away a lot (one long error line).
+    nl = head.rfind("\n")
+    if nl >= 0 and len(head[nl:].encode("utf-8")) <= 300:
+        head = head[:nl]
+    return head + tail
+
+
+def _ntfy_request(settings, title, message, priority, tags=()):
+    """Build the ntfy JSON publish (POST <server>/ with the topic in the body; JSON keeps
+    emoji and non-Latin text intact, which HTTP headers can't). Returns (url, body, headers),
+    or None when ntfy isn't configured. The token is either an access token (tk_…), sent as
+    Bearer, or 'user:password', sent as Basic."""
+    server = (settings.get("ntfy_server_url") or "").strip().rstrip("/")
+    topic = (settings.get("ntfy_topic") or "").strip().strip("/")
+    if not server or not topic:
+        return None
+    payload = {
+        "topic": topic,
+        "title": title,
+        "message": _clip_utf8(message) or title,
+        "priority": max(1, min(5, int(priority))),
+        "icon": _NTFY_ICON,
+    }
+    if tags:
+        payload["tags"] = list(tags)
+    headers = {"Content-Type": "application/json"}
+    token = (settings.get("ntfy_token") or "").strip()
+    if token:
+        if ":" in token:
+            import base64
+            headers["Authorization"] = "Basic " + base64.b64encode(token.encode("utf-8")).decode("ascii")
+        else:
+            headers["Authorization"] = "Bearer " + token
+    return server + "/", json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers
 
 
 def _govt_block(label, items, cap=_GOV_LIST_CAP):
     """Multi-line block for a governance report/notification: a 'label — N:' header, then
     one '  • acct/type name' per line (capped, with an honest '…(+N more)' tail). Returns
-    a list of lines to join with newlines — readable in Gotify and the on-screen report."""
+    a list of lines to join with newlines — readable in ntfy and the on-screen report."""
     lines = ["%s — %d:" % (label, len(items))]
     lines += ["  • %s/%s %s" % (a, t, n) for a, t, n in items[:cap]]
     if len(items) > cap:
@@ -698,7 +752,7 @@ _URL_RE = re.compile(r"https?://\S+")
 
 def _scrub_urls(text):
     """Provider error text quotes the full request URL, and XC URLs carry the username and
-    password. Nothing health-related may reach a log, Gotify or the screen with one in it."""
+    password. Nothing health-related may reach a log, ntfy or the screen with one in it."""
     return _URL_RE.sub("<url>", str(text or ""))
 
 
@@ -794,8 +848,8 @@ def _health_title(results):
         if labels:
             bad.append("%s %s" % (r["name"], "/".join(labels)))
     if not bad:
-        return "Failovarr provider check: all OK"
-    return "Failovarr ⚠️ provider check: " + "; ".join(bad)
+        return "Failovarr: provider check — all OK"
+    return "Failovarr: provider check — " + "; ".join(bad)
 
 
 def _health_lines(results):
@@ -1134,7 +1188,7 @@ class Plugin:
         {
             "id": "scan_groups",
             "label": "🔎 Check for new groups",
-            "description": "Group governance: report provider groups/VOD categories added since the baseline, classified keep/foreign, and Gotify if the set changed. Changes nothing. (Requires 'Group governance' on.)",
+            "description": "Group governance: report provider groups/VOD categories added since the baseline, classified keep/foreign, and notify (ntfy) if the set changed. Changes nothing. (Requires 'Group governance' on.)",
             "button_label": "Check groups",
             "button_variant": "outline",
         },
@@ -1183,8 +1237,15 @@ class Plugin:
         {
             "id": "provider_health",
             "label": "🩺 Check providers now",
-            "description": "Check each provider: last playlist refresh, account status, a live channel and a movie (through the real VPN/proxy path). Shows the result here; the nightly run Gotifies only on failure.",
+            "description": "Check each provider: last playlist refresh, account status, a live channel and a movie (through the real VPN/proxy path). Shows the result here; the nightly run notifies only on failure.",
             "button_label": "Check providers",
+            "button_variant": "outline",
+        },
+        {
+            "id": "test_notify",
+            "label": "🔔 Send test notification",
+            "description": "Send one test message to your ntfy server and topic (save settings first). Shows whether it was accepted.",
+            "button_label": "Send test",
             "button_variant": "outline",
         },
         {
@@ -1477,7 +1538,7 @@ class Plugin:
                 "default": False,
                 "help_text": (
                     "Watch for new provider groups/VOD categories (from nightly refreshes) "
-                    "and notify you (Gotify) instead of letting them silently go live. New "
+                    "and notify you (ntfy) instead of letting them silently go live. New "
                     "groups stay DISABLED until you approve. Requires Dispatcharr's "
                     "'auto-enable new groups' to be OFF — this plugin enforces that on each "
                     "run. Use the 'Check for new groups' / 'Approve' / 'Dismiss' actions, or "
@@ -1535,7 +1596,7 @@ class Plugin:
                     "Active, does a live channel play, does a movie play. Uses Dispatcharr's own "
                     "URL building and stream validator over the provider's real path (VPN/proxy), "
                     "tries up to 3 items each, and skips the live/VOD test if someone is watching "
-                    "on that provider. Gotify alert ONLY when something fails (every night while "
+                    "on that provider. ntfy alert ONLY when something fails (every night while "
                     "it stays broken). Also available any time via 'Check providers now'."
                 ),
             },
@@ -1649,8 +1710,8 @@ class Plugin:
                 "help_text": "Server time is UTC. 10:00 UTC ≈ 3:00 AM US-Pacific. Blank disables. Retries for 6h on failure. Never seeds/wipes — reconcile only.",
             },
             {
-                "id": "gotify_notify",
-                "label": "Gotify notification for scheduled runs",
+                "id": "notify_mode",
+                "label": "Notifications (ntfy) for scheduled runs",
                 "type": "select",
                 "options": [
                     {"value": "off", "label": "Off"},
@@ -1660,27 +1721,43 @@ class Plugin:
                 ],
                 "default": "off",
                 "help_text": (
-                    "Notify a Gotify endpoint after the daily scheduled run. 'On change' "
+                    "Send an ntfy notification after the daily scheduled run. 'On change' "
                     "pings you only when the run actually added, pruned or re-grouped "
-                    "channels (e.g. a provider added a new group) — or if it failed."
+                    "channels (e.g. a provider added a new group) — or if it failed. Any "
+                    "setting but Off also sends new-group and provider-check alerts. Use "
+                    "'Send test notification' to check the setup."
                 ),
             },
             {
-                "id": "gotify_server_url",
-                "label": "Gotify server URL",
+                "id": "ntfy_server_url",
+                "label": "ntfy server URL",
                 "type": "string",
                 "default": "",
-                "placeholder": "https://gotify.example.com",
-                "help_text": "Base URL of your Gotify server (no path).",
+                "placeholder": "https://ntfy.sh",
+                "help_text": "Base URL of the ntfy server (no topic, no path): https://ntfy.sh or your own.",
             },
             {
-                "id": "gotify_token",
-                "label": "Gotify app token",
+                "id": "ntfy_topic",
+                "label": "ntfy topic",
+                "type": "string",
+                "default": "",
+                "placeholder": "failovarr",
+                "help_text": (
+                    "Topic to publish to. On the public ntfy.sh anyone who knows the topic can "
+                    "read it, so pick a hard-to-guess name or use a token-protected server."
+                ),
+            },
+            {
+                "id": "ntfy_token",
+                "label": "ntfy access token (optional)",
                 "type": "string",
                 "input_type": "password",
                 "default": "",
-                "placeholder": "A…",
-                "help_text": "Your Gotify application token. Stored in the DB, never committed.",
+                "placeholder": "tk_…",
+                "help_text": (
+                    "Only if your server requires a login: an access token (tk_…) or "
+                    "user:password. Stored in Dispatcharr's database, never committed."
+                ),
             },
             {
                 "id": "health_alert",
@@ -1690,7 +1767,7 @@ class Plugin:
                 "help_text": (
                     "If a reconcile would suddenly prune most of your channels (the "
                     "signature of a provider outage returning an empty list), skip the "
-                    "pruning and send a HIGH-priority Gotify alert even if notifications "
+                    "pruning and send an urgent ntfy alert even if notifications "
                     "are Off. A deliberate large cleanup goes through on the next run."
                 ),
             },
@@ -1719,6 +1796,8 @@ class Plugin:
             return self._action_governance("dismiss", settings)
         if action == "provider_health":
             return self._action_provider_health(settings)
+        if action == "test_notify":
+            return self._action_test_notify(settings)
         if action == "stop":
             self._cancel.set()
             return {"status": "ok", "message": "Cancellation requested."}
@@ -3115,8 +3194,8 @@ class Plugin:
         # Notify: on scan/auto, only when the pending set changed since last notification.
         sig = sorted("%s␟%s␟%s" % (a, t, n) for (a, t, n, _f) in pending)
         if mode in ("scan", "auto"):
-            if sig and sig != gov.get("last_notified", []):
-                self._gotify_group_alert(settings, pending, mode, flipped, report.get("refreshed"))
+            if sig and sig != gov.get("last_notified", []) and _notify_mode(settings) != "off":
+                self._group_alert(settings, pending, mode, flipped, report.get("refreshed"))
                 gov["last_notified"] = sig
                 self._write_gov(gov)
 
@@ -3131,8 +3210,8 @@ class Plugin:
             note = ("New provider account — its groups are recorded, none changed. Every enabled "
                     "group becomes channels, so review them in Dispatcharr.\n  • " + "\n  • ".join(counts))
             report["message"] = note + "\n\n" + report["message"]
-            if mode in ("scan", "auto"):
-                self._gotify_send(settings, "Failovarr 🆕 new provider", note, 5)
+            if mode in ("scan", "auto") and _notify_mode(settings) != "off":
+                self._notify_send(settings, "Failovarr: new provider", note, 4, ("new",))
         return report
 
     # ------------------------------------------------------- provider health check
@@ -3147,7 +3226,7 @@ class Plugin:
 
     def _scheduled_health(self, cfg, datestr):
         """Run the nightly provider check once per target day (a marker stops retry runs
-        from repeating the alert) and Gotify only if something failed."""
+        from repeating the alert) and notify only if something failed."""
         if not bool(cfg.get("provider_health_check", True)):
             return
         marker = os.path.join(SCHED_DIR, f"health-{datestr}.marker")
@@ -3163,8 +3242,8 @@ class Plugin:
         for line in _health_lines(results):  # full detail, so a warning can be read from the log
             if line:
                 logger.info("[Failovarr] provider health:   %s", line)
-        if _health_problem(results) and (cfg.get("gotify_notify") or "off").strip() != "off":
-            self._gotify_send(cfg, _health_title(results), "\n".join(_health_lines(results)), 7)
+        if _health_problem(results) and _notify_mode(cfg) != "off":
+            self._notify_send(cfg, _health_title(results), "\n".join(_health_lines(results)), 4, ("warning",))
 
     def _provider_health(self, settings, recheck_wait=0):
         """Per provider: playlist refresh, account status, a live channel, a movie.
@@ -3464,7 +3543,7 @@ class Plugin:
             logger.info("[Failovarr] playlist refresh: %s -> %s (%.0fs)", acct.name, res, time.time() - start)
         return results
 
-    def _gotify_group_alert(self, settings, pending, mode, flipped, refreshed=None):
+    def _group_alert(self, settings, pending, mode, flipped, refreshed=None):
         kept = [(a, t, n) for (a, t, n, f) in pending if not f]
         forn = [(a, t, n) for (a, t, n, f) in pending if f]
         lines = ["%d new provider group(s) past baseline." % len(pending)]
@@ -3481,7 +3560,9 @@ class Plugin:
         if flipped:
             lines.append("")
             lines.append("(enforced auto-enable-new-groups OFF on: %s)" % ", ".join(flipped))
-        self._gotify_send(settings, "Failovarr 🆕 new groups", "\n".join(lines), 5)
+        # Auto mode already enabled the kept groups (FYI); manual mode waits for you (today).
+        prio = 3 if (mode == "auto" or not kept) else 4
+        self._notify_send(settings, "Failovarr: new groups", "\n".join(lines), prio, ("new",))
 
     def _format_gov(self, mode, pending, keep, skip, flipped, enabled, refreshed=None):
         parts = []
@@ -3516,11 +3597,11 @@ class Plugin:
             "Failovarr reconcile. (If this was a deliberate large cleanup, just run it "
             "again — the next run lets the reduction through.)"
         )
-        self._gotify_send(settings, "Failovarr ⚠️ CHANNEL DROP", msg, 8)
+        self._notify_send(settings, "Failovarr: CHANNEL DROP — pruning skipped", msg, 5, ("rotating_light",))
 
     # --------------------------------------------------------------- reporting
     def _format_report(self, data):
-        """Sectioned, one-metric-per-line report — reads cleanly in Gotify and the
+        """Sectioned, one-metric-per-line report — reads cleanly in ntfy and the
         View-last panel. Built from the stats dict (not a comma-run-on sentence), and
         mode-aware so a PPV run labels its own numbers. Each row is emitted only when its
         value exists, so nothing prints as '?'. """
@@ -3602,33 +3683,67 @@ class Plugin:
             lines += ["", data["message"]]
         return "\n".join(lines)
 
-    # --------------------------------------------------------------- gotify
-    def _gotify_send(self, settings, title, message, priority):
-        server = (settings.get("gotify_server_url") or "").strip().rstrip("/")
-        token = (settings.get("gotify_token") or "").strip()
-        if server and token:
-            url = f"{server}/message?token={urllib.parse.quote(token, safe='')}"
-        else:
-            url = (settings.get("gotify_url") or "").strip()
-        if not url:
-            return
+    # ----------------------------------------------------------------- ntfy
+    def _notify_send(self, settings, title, message, priority, tags=()):
+        """Publish one ntfy message. Priority is ntfy's 1-5: 5 act now, 4 today, 3 FYI,
+        2 quiet. Returns True on a 2xx; a failure is logged, never raised."""
         try:
-            data = urllib.parse.urlencode({"title": title, "message": message[:_GOTIFY_MSG_MAX], "priority": priority}).encode()
-            req = urllib.request.Request(url, data=data, method="POST")
-            urllib.request.urlopen(req, timeout=10).read()
-        except Exception:
-            logger.warning("[Failovarr] gotify notify failed", exc_info=True)
+            req = _ntfy_request(settings, title, message, priority, tags)
+            if req is None:
+                return False
+            url, body, headers = req
+            r = urllib.request.Request(url, data=body, headers=headers, method="POST")
+            raw = urllib.request.urlopen(r, timeout=10).read(4096)
+            # A redirect (http -> https) turns the POST into a GET that returns the web app
+            # with a 200; only ntfy's JSON reply with a message id means it was published.
+            try:
+                if json.loads(raw.decode("utf-8")).get("id"):
+                    return True
+            except Exception:
+                pass
+            logger.warning("[Failovarr] ntfy notify failed: the server didn't answer like ntfy "
+                           "(redirected? use the https:// URL)")
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read(300).decode("utf-8", "replace").strip()
+            except Exception:
+                pass
+            logger.warning("[Failovarr] ntfy notify failed: HTTP %s %s", exc.code, detail)
+        except Exception as exc:
+            logger.warning("[Failovarr] ntfy notify failed: %s", exc)
+        return False
 
-    def _notify_gotify(self, settings, ok, message, changed=None):
-        mode = (settings.get("gotify_notify") or "off").strip()
+    def _notify_run(self, settings, ok, message, changed=None):
+        mode = _notify_mode(settings)
         if mode == "off":
             return
         if mode == "on_failure" and ok:
             return
         if mode == "on_change" and ok and changed == 0:
             return  # succeeded with nothing to do — stay quiet
-        title = "Failovarr ✅" if ok else "Failovarr ❌ FAILED"
-        self._gotify_send(settings, title, message, 3 if ok else 7)
+        if not ok:
+            self._notify_send(settings, "Failovarr: nightly run FAILED", message, 4, ("x",))
+        elif changed == 0:
+            self._notify_send(settings, "Failovarr: nightly run OK, no changes", message, 2, ("white_check_mark",))
+        else:
+            self._notify_send(settings, "Failovarr: nightly run OK", message, 3, ("white_check_mark",))
+
+    def _action_test_notify(self, settings):
+        server = (settings.get("ntfy_server_url") or "").strip().lower()
+        if not server or not (settings.get("ntfy_topic") or "").strip():
+            return {"status": "error", "message": "Set the ntfy server URL and topic first (and Save settings)."}
+        if not server.startswith(("https://", "http://")):
+            return {"status": "error", "message": "The ntfy server URL must start with https:// (e.g. https://ntfy.sh)."}
+        mode = _notify_mode(settings)
+        msg = ("Test from Failovarr v%s. If you can read this, notifications work.\n"
+               "Notifications for scheduled runs: %s." % (__version__, mode.replace("_", " ")))
+        if self._notify_send(settings, "Failovarr: test notification", msg, 3, ("bell",)):
+            note = "" if mode != "off" else " Notifications are Off, so nightly runs won't send any yet."
+            return {"status": "ok", "message": "Test notification sent." + note}
+        return {"status": "error",
+                "message": "ntfy didn't accept it. Check the server URL, topic and token; the "
+                           "Dispatcharr log has the server's answer ('ntfy notify failed')."}
 
     # ------------------------------------------------------------- scheduler
     def _ensure_scheduler(self):
@@ -3743,7 +3858,7 @@ class Plugin:
         finally:
             close_old_connections()
             self._release_lock()
-            self._notify_gotify(cfg, ok, notify_body, changed)
+            self._notify_run(cfg, ok, notify_body, changed)
         # Provider health check runs LAST: a VOD probe can make a provider refuse new
         # connections for a few minutes, so it must not precede the governance refresh.
         try:
